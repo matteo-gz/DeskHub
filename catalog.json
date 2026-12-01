@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "hubName": "DeskHub 轻量桌面软件生态源",
+  "updatedAt": "2026-12-01",
+  "apps": [
+    {
+      "id": "desktimer",
+      "name": "DeskTimer",
+      "tagline": "极致轻量原生 Windows 桌面倒计时与温和置顶闹钟提醒工具 (~90KB)",
+      "category": "效率专注",
+      "repo": "matteo-gz/DeskTimer",
+      "exeName": "DeskTimer.exe",
+      "iconSymbol": "⏱",
+      "accentHex": "#2563EB",
+      "supportsPortableFlag": true,
+      "official": true
+    },
+    {
+      "id": "pinnote",
+      "name": "PinNote",
+      "tagline": "零暗病、永远钉在眼前的原生桌面置顶便签与待办清单工具 (~70KB)",
+      "category": "笔记待办",
+      "repo": "matteo-gz/PinNote",
+      "exeName": "PinNote.exe",
+      "iconSymbol": "📌",
+      "accentHex": "#D97706",
+      "supportsPortableFlag": true,
+      "official": true
+    }
+  ]
+}

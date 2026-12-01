@@ -1,0 +1,54 @@
+name: Build and Release DeskHub
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile DeskHub.exe and package release assets
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          $inputTag = "${{ github.event.inputs.tag }}"
+          $verTag = if (-not [string]::IsNullOrWhiteSpace($inputTag)) { $inputTag } else { "${{ github.ref_name }}" }
+          $zipPath = "dist\DeskHub-$verTag-win.zip"
+          Compress-Archive -Path "dist\DeskHub.exe", "catalog.json", "README.md" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash "dist\DeskHub.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  DeskHub.exe" | Out-File -FilePath "dist\SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Packaged $zipPath (SHA256: $hash)"
+
+      - name: Publish GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $inputTag = "${{ github.event.inputs.tag }}"
+          $verTag = if (-not [string]::IsNullOrWhiteSpace($inputTag)) { $inputTag } else { "${{ github.ref_name }}" }
+          $zipPath = "dist\DeskHub-$verTag-win.zip"
+
+          $ErrorActionPreference = "Continue"
+          gh release view $verTag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($exists) {
+            gh release upload $verTag "dist\DeskHub.exe" $zipPath "dist\SHA256SUMS.txt" --clobber
+          } else {
+            gh release create $verTag "dist\DeskHub.exe" $zipPath "dist\SHA256SUMS.txt" --title "DeskHub $verTag" --generate-notes
+          }

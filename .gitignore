@@ -1,0 +1,11 @@
+dist/
+data/
+apps/
+*.ico
+*.pdb
+*.tmp
+*.bak
+.vs/
+.vscode/
+Thumbs.db
+.DS_Store
