@@ -67,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
   "tagline": "Chrome / Edge 书签栏可视化管理",
   "category": "浏览器扩展",
   "kind": "web",
-  "repo": "matteo-gz/chrome-bookmark-manager",
+  "repo": "matteo-gz/bookmark-manger",
   "localDir": "extensions/chrome-bookmark-manager",
   "iconSymbol": "🔖",
   "accentHex": "#7C3AED",

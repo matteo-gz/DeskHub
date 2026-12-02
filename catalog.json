@@ -33,7 +33,7 @@
       "tagline": "Chrome / Edge 书签栏可视化管理：多列整理、语义星图、域名归类与备份恢复",
       "category": "浏览器扩展",
       "kind": "web",
-      "repo": "matteo-gz/chrome-bookmark-manager",
+      "repo": "matteo-gz/bookmark-manger",
       "exeName": "",
       "localDir": "extensions/chrome-bookmark-manager",
       "iconSymbol": "🔖",

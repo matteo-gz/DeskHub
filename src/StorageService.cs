@@ -294,7 +294,7 @@ namespace DeskHub
             bm.tagline = "Chrome / Edge 书签栏可视化管理：多列整理、语义星图、域名归类与备份恢复";
             bm.category = "浏览器扩展";
             bm.kind = "web";
-            bm.repo = "matteo-gz/chrome-bookmark-manager";
+            bm.repo = "matteo-gz/bookmark-manger";
             bm.exeName = "";
             bm.localDir = "extensions/chrome-bookmark-manager";
             bm.iconSymbol = "🔖";
