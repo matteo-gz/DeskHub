@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Windows;
@@ -22,6 +23,7 @@ namespace DeskHub
         public static int Main(string[] args)
         {
             bool startMinimized = false;
+            bool selfTestPipe = false;
             if (args != null)
             {
                 foreach (string arg in args)
@@ -31,7 +33,25 @@ namespace DeskHub
                     {
                         startMinimized = true;
                     }
+                    else if (string.Equals(arg, "--self-test-pipe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        selfTestPipe = true;
+                    }
                 }
+            }
+
+            if (selfTestPipe)
+            {
+                string reportPath = Path.Combine(Path.GetTempPath(), "deskhub-pipe-test.txt");
+                try
+                {
+                    File.WriteAllText(reportPath, BrowserExtensionLoader.SelfTest(), System.Text.Encoding.UTF8);
+                }
+                catch (Exception ex)
+                {
+                    File.WriteAllText(reportPath, "FAIL " + ex, System.Text.Encoding.UTF8);
+                }
+                return 0;
             }
 
             uint activateMsg = NativeMethods.RegisterWindowMessage(BroadcastMessageName);

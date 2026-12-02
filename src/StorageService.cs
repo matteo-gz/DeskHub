@@ -161,6 +161,8 @@ namespace DeskHub
                 {
                     app.InstallDir = Path.Combine(AppsRootDir, app.Id);
                 }
+                if (app.IsWebApp()) continue;
+
                 string exeFull = GetInstalledExePath(app);
                 if (!File.Exists(exeFull))
                 {
@@ -192,6 +194,7 @@ namespace DeskHub
                     }
                 }
 
+                bool isWeb = string.Equals(entry.kind, "web", StringComparison.OrdinalIgnoreCase);
                 if (existing == null)
                 {
                     ManagedAppRecord rec = new ManagedAppRecord();
@@ -200,10 +203,14 @@ namespace DeskHub
                     rec.Tagline = entry.tagline ?? "";
                     rec.Category = string.IsNullOrWhiteSpace(entry.category) ? "生态工具" : entry.category;
                     rec.Repo = entry.repo.Trim();
-                    rec.ExeName = string.IsNullOrWhiteSpace(entry.exeName) ? (rec.Name + ".exe") : entry.exeName;
+                    rec.Kind = isWeb ? "web" : "desktop";
+                    rec.LocalDir = entry.localDir ?? "";
+                    rec.ExeName = isWeb
+                        ? ""
+                        : (string.IsNullOrWhiteSpace(entry.exeName) ? (rec.Name + ".exe") : entry.exeName);
                     rec.IconSymbol = string.IsNullOrWhiteSpace(entry.iconSymbol) ? "📦" : entry.iconSymbol;
                     rec.AccentHex = string.IsNullOrWhiteSpace(entry.accentHex) ? "#2563EB" : entry.accentHex;
-                    rec.SupportsPortableFlag = entry.supportsPortableFlag;
+                    rec.SupportsPortableFlag = isWeb ? false : entry.supportsPortableFlag;
                     rec.Official = entry.official;
                     rec.Subscribed = isEmptyInitial && autoSubscribeFirstRun;
                     rec.Policy = (int)SubscriptionPolicy.NotifyOnly;
@@ -215,10 +222,20 @@ namespace DeskHub
                     if (!string.IsNullOrWhiteSpace(entry.name)) existing.Name = entry.name;
                     if (!string.IsNullOrWhiteSpace(entry.tagline)) existing.Tagline = entry.tagline;
                     if (!string.IsNullOrWhiteSpace(entry.category)) existing.Category = entry.category;
-                    if (!string.IsNullOrWhiteSpace(entry.exeName)) existing.ExeName = entry.exeName;
+                    if (!string.IsNullOrWhiteSpace(entry.kind)) existing.Kind = entry.kind;
+                    if (!string.IsNullOrWhiteSpace(entry.localDir)) existing.LocalDir = entry.localDir;
+                    if (isWeb)
+                    {
+                        existing.ExeName = "";
+                        existing.SupportsPortableFlag = false;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(entry.exeName))
+                    {
+                        existing.ExeName = entry.exeName;
+                    }
                     if (!string.IsNullOrWhiteSpace(entry.iconSymbol)) existing.IconSymbol = entry.iconSymbol;
                     if (!string.IsNullOrWhiteSpace(entry.accentHex)) existing.AccentHex = entry.accentHex;
-                    existing.SupportsPortableFlag = entry.supportsPortableFlag;
+                    if (!isWeb) existing.SupportsPortableFlag = entry.supportsPortableFlag;
                     if (entry.official) existing.Official = true;
                 }
             }
@@ -271,6 +288,21 @@ namespace DeskHub
             pn.official = true;
             list.Add(pn);
 
+            CatalogAppEntry bm = new CatalogAppEntry();
+            bm.id = "chrome-bookmark-manager";
+            bm.name = "书签栏管家";
+            bm.tagline = "Chrome / Edge 书签栏可视化管理：多列整理、语义星图、域名归类与备份恢复";
+            bm.category = "浏览器扩展";
+            bm.kind = "web";
+            bm.repo = "matteo-gz/chrome-bookmark-manager";
+            bm.exeName = "";
+            bm.localDir = "extensions/chrome-bookmark-manager";
+            bm.iconSymbol = "🔖";
+            bm.accentHex = "#7C3AED";
+            bm.supportsPortableFlag = false;
+            bm.official = true;
+            list.Add(bm);
+
             return list;
         }
 
@@ -285,6 +317,16 @@ namespace DeskHub
 
         public bool IsAppInstalled(ManagedAppRecord app)
         {
+            if (app != null && app.IsWebApp())
+            {
+                WebExtensionSnapshot snap = BrowserExtensionService.Query(app, this);
+                if (snap.AnyPresent && !string.IsNullOrEmpty(snap.InstalledVersion))
+                {
+                    app.InstalledVersion = snap.InstalledVersion;
+                }
+                return snap.AnyPresent;
+            }
+
             string exePath = GetInstalledExePath(app);
             return !string.IsNullOrEmpty(exePath) && File.Exists(exePath);
         }

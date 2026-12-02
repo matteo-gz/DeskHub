@@ -38,6 +38,8 @@ namespace DeskHub
         public string accentHex { get; set; }
         public bool supportsPortableFlag { get; set; }
         public bool official { get; set; }
+        public string kind { get; set; }
+        public string localDir { get; set; }
 
         public CatalogAppEntry()
         {
@@ -51,6 +53,8 @@ namespace DeskHub
             accentHex = "#2563EB";
             supportsPortableFlag = true;
             official = false;
+            kind = "";
+            localDir = "";
         }
     }
 
@@ -96,6 +100,8 @@ namespace DeskHub
         public string AccentHex { get; set; }
         public bool SupportsPortableFlag { get; set; }
         public bool Official { get; set; }
+        public string Kind { get; set; }
+        public string LocalDir { get; set; }
 
         public bool Subscribed { get; set; }
         public int Policy { get; set; }
@@ -125,6 +131,8 @@ namespace DeskHub
             AccentHex = "#2563EB";
             SupportsPortableFlag = true;
             Official = false;
+            Kind = "desktop";
+            LocalDir = "";
             Subscribed = true;
             Policy = (int)SubscriptionPolicy.NotifyOnly;
             InstalledVersion = "";
@@ -145,6 +153,11 @@ namespace DeskHub
         {
             if (Policy < 0 || Policy > 2) return SubscriptionPolicy.NotifyOnly;
             return (SubscriptionPolicy)Policy;
+        }
+
+        public bool IsWebApp()
+        {
+            return string.Equals(Kind, "web", StringComparison.OrdinalIgnoreCase);
         }
     }
 

@@ -57,3 +57,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 新软件仓库发版时遵循与 `DeskTimer` / `PinNote` 相同的标准 Release 产物（`*-win.zip` + 可选 `SHA256SUMS.txt`），`DeskHub` 即可自动完成版本检测、SHA256 校验、安装与热升级！
+
+浏览器扩展使用 `"kind": "web"`。官方扩展 **书签栏管家** 会随 DeskHub 一起打包。在面板点 **打开安装页** 后，DeskHub 会在 `127.0.0.1` 上打开一个安装网页。页面上点 **安装到 Chrome** 或 **安装到 Edge**，扩展就会装进对应浏览器。如果那个浏览器当时开着，会先关掉再打开，原来的网页会尽量恢复。这个服务只监听本机，不对外网开放。
+
+```json
+{
+  "id": "chrome-bookmark-manager",
+  "name": "书签栏管家",
+  "tagline": "Chrome / Edge 书签栏可视化管理",
+  "category": "浏览器扩展",
+  "kind": "web",
+  "repo": "matteo-gz/chrome-bookmark-manager",
+  "localDir": "extensions/chrome-bookmark-manager",
+  "iconSymbol": "🔖",
+  "accentHex": "#7C3AED",
+  "supportsPortableFlag": false,
+  "official": true
+}
+```

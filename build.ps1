@@ -108,6 +108,9 @@ $sources = @(
     (Join-Path $srcDir "GitHubCatalogService.cs"),
     (Join-Path $srcDir "ProcessManager.cs"),
     (Join-Path $srcDir "InstallerService.cs"),
+    (Join-Path $srcDir "BrowserExtensionService.cs"),
+    (Join-Path $srcDir "ExtensionGuideServer.cs"),
+    (Join-Path $srcDir "BrowserExtensionLoader.cs"),
     (Join-Path $srcDir "AddRepoDialog.cs"),
     (Join-Path $srcDir "MainWindow.cs"),
     (Join-Path $srcDir "AppController.cs"),
@@ -129,12 +132,15 @@ $cscArgs = @(
     "/reference:$fwDir\System.Drawing.dll",
     "/reference:$fwDir\System.Windows.Forms.dll",
     "/reference:$fwDir\System.Web.Extensions.dll",
+    "/reference:$fwDir\System.Management.dll",
     "/reference:$fwDir\System.IO.Compression.dll",
     "/reference:$fwDir\System.IO.Compression.FileSystem.dll",
     "/reference:$fwDir\System.Xaml.dll",
     "/reference:$wpfDir\WindowsBase.dll",
     "/reference:$wpfDir\PresentationCore.dll",
-    "/reference:$wpfDir\PresentationFramework.dll"
+    "/reference:$wpfDir\PresentationFramework.dll",
+    "/reference:$wpfDir\UIAutomationClient.dll",
+    "/reference:$wpfDir\UIAutomationTypes.dll"
 ) + $sources
 
 & $csc @cscArgs
@@ -146,6 +152,21 @@ if ($LASTEXITCODE -ne 0) {
 $catalogSrc = Join-Path $projectRoot "catalog.json"
 if (Test-Path $catalogSrc) {
     Copy-Item -Path $catalogSrc -Destination (Join-Path $distDir "catalog.json") -Force
+}
+
+# Bundle the browser extension so DeskHub can stage it for Chrome / Edge.
+$extSrc = Join-Path (Split-Path $projectRoot -Parent) "chrome-bookmark-manager"
+$extDest = Join-Path $distDir "extensions\chrome-bookmark-manager"
+if (Test-Path (Join-Path $extSrc "manifest.json")) {
+    if (Test-Path $extDest) {
+        Remove-Item -Path $extDest -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path (Split-Path $extDest -Parent) -Force | Out-Null
+    Copy-Item -Path $extSrc -Destination $extDest -Recurse -Force
+    $gitDir = Join-Path $extDest ".git"
+    if (Test-Path $gitDir) {
+        Remove-Item -Path $gitDir -Recurse -Force
+    }
 }
 
 # Optional Authenticode signing (matches DeskTimer & PinNote workflow)

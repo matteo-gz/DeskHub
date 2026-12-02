@@ -388,7 +388,7 @@ namespace DeskHub
                 emptyTitle.HorizontalAlignment = HorizontalAlignment.Center;
 
                 TextBlock emptySub = new TextBlock();
-                emptySub.Text = "前往「生态订阅」一键下载安装 DeskTimer、PinNote 或添加更多工具";
+                emptySub.Text = "前往「生态订阅」安装 DeskTimer、PinNote，或打开书签栏管家的安装页";
                 emptySub.FontSize = 12;
                 emptySub.Foreground = _palette.TextMuted;
                 emptySub.TextWrapping = TextWrapping.Wrap;
@@ -432,7 +432,7 @@ namespace DeskHub
             StackPanel sp = new StackPanel();
 
             TextBlock tip = new TextBlock();
-            tip.Text = "🌱 持续扩展软件生态：支持通过远程 catalog.json 统一推送新工具，或点击下方手动订阅任意含 Release 的 GitHub 仓库。";
+            tip.Text = "🌱 持续扩展软件生态：catalog.json 可推送桌面软件，也可推送浏览器扩展。也能手动订阅带 Release 的 GitHub 仓库。";
             tip.FontSize = 11.5;
             tip.Foreground = _palette.TextMuted;
             tip.TextWrapping = TextWrapping.Wrap;
@@ -464,10 +464,26 @@ namespace DeskHub
             Border card = CreateCardContainer();
             StackPanel cardStack = new StackPanel();
 
-            bool isInstalled = _controller.Storage.IsAppInstalled(app);
+            bool isWeb = app.IsWebApp();
+            WebExtensionSnapshot webSnap = isWeb ? BrowserExtensionService.Query(app, _controller.Storage) : null;
+            bool isInstalled = isWeb
+                ? (webSnap != null && webSnap.AnyPresent)
+                : _controller.Storage.IsAppInstalled(app);
             string exePath = _controller.Storage.GetInstalledExePath(app);
-            bool isRunning = isInstalled && ProcessManager.IsAppRunning(exePath);
-            bool hasUpdate = isInstalled && GitHubCatalogService.IsUpdateAvailable(app.InstalledVersion, app.LatestVersion);
+            bool isRunning = !isWeb && isInstalled && ProcessManager.IsAppRunning(exePath);
+            bool hasUpdate = false;
+            if (isWeb && webSnap != null)
+            {
+                string haveVer = string.IsNullOrEmpty(webSnap.InstalledVersion) ? app.InstalledVersion : webSnap.InstalledVersion;
+                if (isInstalled && !string.IsNullOrEmpty(haveVer)) app.InstalledVersion = haveVer;
+                hasUpdate = isInstalled && (
+                    GitHubCatalogService.IsUpdateAvailable(haveVer, app.LatestVersion) ||
+                    GitHubCatalogService.IsUpdateAvailable(haveVer, webSnap.SourceVersion));
+            }
+            else
+            {
+                hasUpdate = isInstalled && GitHubCatalogService.IsUpdateAvailable(app.InstalledVersion, app.LatestVersion);
+            }
             AppInstallTaskProgress taskProg = _controller.GetInstallProgress(app.Id);
 
             Grid topRow = new Grid();
@@ -506,12 +522,44 @@ namespace DeskHub
             nameTxt.Margin = new Thickness(0, 0, 6, 0);
             titleWrap.Children.Add(nameTxt);
 
-            string verText = isInstalled
-                ? app.InstalledVersion
-                : (string.IsNullOrEmpty(app.LatestVersion) ? "待检查" : app.LatestVersion);
+            string verText;
+            if (isWeb && webSnap != null)
+            {
+                if (isInstalled && !string.IsNullOrEmpty(app.InstalledVersion)) verText = app.InstalledVersion;
+                else if (!string.IsNullOrEmpty(webSnap.SourceVersion)) verText = webSnap.SourceVersion;
+                else verText = "待加载";
+            }
+            else
+            {
+                verText = isInstalled
+                    ? app.InstalledVersion
+                    : (string.IsNullOrEmpty(app.LatestVersion) ? "待检查" : app.LatestVersion);
+            }
             titleWrap.Children.Add(CreatePillBadge(verText, _palette.InputBg, _palette.TextMuted));
 
-            if (isRunning)
+            if (isWeb && webSnap != null)
+            {
+                foreach (BrowserExtensionStatus browser in webSnap.Browsers)
+                {
+                    if (!browser.BrowserInstalled)
+                    {
+                        titleWrap.Children.Add(CreatePillBadge(browser.BrowserName + " 未安装", _palette.InputBg, _palette.TextMuted));
+                    }
+                    else if (browser.ExtensionEnabled)
+                    {
+                        titleWrap.Children.Add(CreatePillBadge(browser.BrowserName + " 已加载", _palette.UpdateGreenSoft, _palette.UpdateGreen));
+                    }
+                    else if (browser.ExtensionPresent)
+                    {
+                        titleWrap.Children.Add(CreatePillBadge(browser.BrowserName + " 已停用", _palette.DangerSoft, _palette.DangerRed));
+                    }
+                    else
+                    {
+                        titleWrap.Children.Add(CreatePillBadge(browser.BrowserName + " 未加载", _palette.InputBg, _palette.TextMuted));
+                    }
+                }
+            }
+            else if (isRunning)
             {
                 titleWrap.Children.Add(CreatePillBadge("● 运行中", _palette.UpdateGreenSoft, _palette.UpdateGreen));
             }
@@ -535,10 +583,20 @@ namespace DeskHub
             string policyStr = app.Subscribed
                 ? (app.GetPolicy() == SubscriptionPolicy.AutoUpdate ? "★ 已订阅(自动更新)" : "★ 已订阅(新版本提醒)")
                 : "☆ 未订阅自动检查";
-            string sizeStr = app.PackageSizeBytes > 0
-                ? string.Format(" · {0} KB", Math.Max(1, app.PackageSizeBytes / 1024))
-                : "";
-            metaTxt.Text = string.Format("{0} · {1}{2}", app.Repo, policyStr, sizeStr);
+            if (isWeb)
+            {
+                string webState = "尚未加载到浏览器";
+                if (webSnap != null && webSnap.AnyEnabled) webState = "已在浏览器中启用";
+                else if (webSnap != null && webSnap.AnyPresent) webState = "已安装但未启用";
+                metaTxt.Text = string.Format("浏览器扩展 · {0} · {1}", webState, policyStr);
+            }
+            else
+            {
+                string sizeStr = app.PackageSizeBytes > 0
+                    ? string.Format(" · {0} KB", Math.Max(1, app.PackageSizeBytes / 1024))
+                    : "";
+                metaTxt.Text = string.Format("{0} · {1}{2}", app.Repo, policyStr, sizeStr);
+            }
             metaTxt.FontSize = 11;
             metaTxt.Foreground = _palette.TextMuted;
             metaTxt.Margin = new Thickness(0, 4, 0, 0);
@@ -560,7 +618,8 @@ namespace DeskHub
             }
             else if (hasUpdate)
             {
-                Button updBtn = CreateFlatButton("⬆ 更新 " + app.LatestVersion, 12, new Thickness(10, 5, 10, 5));
+                string updateLabel = isWeb ? "⬆ 更新扩展" : ("⬆ 更新 " + app.LatestVersion);
+                Button updBtn = CreateFlatButton(updateLabel, 12, new Thickness(10, 5, 10, 5));
                 StyleButton(updBtn, _palette.UpdateGreen, Brushes.White, _palette.UpdateGreen);
                 ManagedAppRecord captured = app;
                 updBtn.Click += delegate { _controller.InstallOrUpdateAppAsync(captured, true); };
@@ -568,7 +627,27 @@ namespace DeskHub
             }
             else if (isInstalled)
             {
-                if (isInstalledView)
+                if (isWeb)
+                {
+                    Button openWebBtn = CreateFlatButton(webSnap != null && webSnap.AnyEnabled ? "打开管理页" : "打开安装页", 12, new Thickness(10, 5, 10, 5));
+                    if (webSnap != null && webSnap.AnyEnabled)
+                    {
+                        StyleButton(openWebBtn, _palette.PrimaryAccent, Brushes.White, _palette.PrimaryAccent);
+                    }
+                    else
+                    {
+                        StyleButton(openWebBtn, _palette.UpdateGreenSoft, _palette.UpdateGreen, _palette.UpdateGreen);
+                    }
+                    ManagedAppRecord capturedWeb = app;
+                    bool webEnabled = webSnap != null && webSnap.AnyEnabled;
+                    openWebBtn.Click += delegate
+                    {
+                        if (webEnabled) _controller.LaunchApp(capturedWeb);
+                        else _controller.InstallOrUpdateAppAsync(capturedWeb, true);
+                    };
+                    actionCol.Children.Add(openWebBtn);
+                }
+                else if (isInstalledView)
                 {
                     Button runStopBtn = CreateFlatButton(isRunning ? "停止" : "▶ 启动", 12, new Thickness(11, 5, 11, 5));
                     if (isRunning)
@@ -599,7 +678,7 @@ namespace DeskHub
             }
             else
             {
-                Button instBtn = CreateFlatButton("⬇ 订阅并安装", 12, new Thickness(10, 5, 10, 5));
+                Button instBtn = CreateFlatButton(isWeb ? "打开安装页" : "⬇ 订阅并安装", 12, new Thickness(10, 5, 10, 5));
                 StyleButton(instBtn, _palette.PrimaryAccent, Brushes.White, _palette.PrimaryAccent);
                 ManagedAppRecord captured = app;
                 instBtn.Click += delegate
@@ -657,8 +736,102 @@ namespace DeskHub
             return card;
         }
 
+        private void ShowWebContextMenu(Button anchor, ManagedAppRecord app)
+        {
+            ContextMenu menu = new ContextMenu();
+            WebExtensionSnapshot snap = BrowserExtensionService.Query(app, _controller.Storage);
+
+            if (snap.FirstEnabled() != null)
+            {
+                AddMenuItem(menu, "打开管理页", delegate { _controller.LaunchApp(app); });
+            }
+
+            foreach (BrowserExtensionStatus browser in snap.Browsers)
+            {
+                if (!browser.ExtensionEnabled || string.IsNullOrEmpty(browser.ExtensionId)) continue;
+                BrowserExtensionStatus captured = browser;
+                AddMenuItem(menu, "用 " + browser.BrowserName + " 打开管理页", delegate
+                {
+                    try { BrowserExtensionService.OpenManager(captured); }
+                    catch (Exception ex) { SetStatusBanner(ex.Message); }
+                });
+            }
+
+            AddMenuItem(menu, "打开安装页", delegate
+            {
+                app.Subscribed = true;
+                _controller.InstallOrUpdateAppAsync(app, true);
+            });
+            AddMenuItem(menu, "打开扩展文件目录", delegate
+            {
+                string dir = app.InstallDir;
+                if (string.IsNullOrEmpty(dir) || !File.Exists(Path.Combine(dir, "manifest.json")))
+                {
+                    dir = BrowserExtensionService.ResolveSource(_controller.Storage, app, app.InstallDir);
+                }
+                if (!string.IsNullOrEmpty(dir)) ProcessManager.OpenFolderInExplorer(dir);
+            });
+
+            menu.Items.Add(new Separator());
+            AddCheckMenuItem(menu, "订阅策略：新版本弹窗提醒", app.Subscribed && app.GetPolicy() == SubscriptionPolicy.NotifyOnly, delegate
+            {
+                app.Subscribed = true;
+                app.Policy = (int)SubscriptionPolicy.NotifyOnly;
+                _controller.SaveAndRefresh();
+            });
+            AddCheckMenuItem(menu, "订阅策略：后台静默自动更新", app.Subscribed && app.GetPolicy() == SubscriptionPolicy.AutoUpdate, delegate
+            {
+                app.Subscribed = true;
+                app.Policy = (int)SubscriptionPolicy.AutoUpdate;
+                _controller.SaveAndRefresh();
+            });
+            AddCheckMenuItem(menu, "取消自动更新订阅（仅手动）", !app.Subscribed || app.GetPolicy() == SubscriptionPolicy.Manual, delegate
+            {
+                app.Subscribed = false;
+                app.Policy = (int)SubscriptionPolicy.Manual;
+                _controller.SaveAndRefresh();
+            });
+
+            if (!string.IsNullOrWhiteSpace(app.Repo))
+            {
+                menu.Items.Add(new Separator());
+                AddMenuItem(menu, "在浏览器查看 GitHub 仓库", delegate
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo("https://github.com/" + app.Repo) { UseShellExecute = true });
+                    }
+                    catch { }
+                });
+            }
+
+            menu.Items.Add(new Separator());
+            AddMenuItem(menu, "移除扩展副本（书签会保留）", delegate
+            {
+                MessageBoxResult r = MessageBox.Show(
+                    this,
+                    "将删除 DeskHub 准备的「" + app.Name + "」扩展副本。\n如果浏览器里还留着它，请再到扩展页点一次「移除」。\n书签本身不会被删除。",
+                    "确认移除扩展",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (r == MessageBoxResult.Yes)
+                {
+                    _controller.UninstallApp(app);
+                }
+            });
+
+            menu.PlacementTarget = anchor;
+            menu.IsOpen = true;
+        }
+
         private void ShowAppContextMenu(Button anchor, ManagedAppRecord app)
         {
+            if (app != null && app.IsWebApp())
+            {
+                ShowWebContextMenu(anchor, app);
+                return;
+            }
+
             ContextMenu menu = new ContextMenu();
             bool isInstalled = _controller.Storage.IsAppInstalled(app);
             string exePath = _controller.Storage.GetInstalledExePath(app);

@@ -32,6 +32,7 @@ namespace DeskHub
         private DispatcherTimer _runningMonitorTimer;
         private bool _isCheckingAll;
         private readonly Dictionary<string, AppInstallTaskProgress> _activeTasks;
+        private readonly ExtensionGuideServer _guideServer;
 
         public AppController(Application app, uint activateMsg, bool startMinimized)
         {
@@ -39,6 +40,7 @@ namespace DeskHub
             _activateMsg = activateMsg;
             _startMinimized = startMinimized;
             _activeTasks = new Dictionary<string, AppInstallTaskProgress>(StringComparer.OrdinalIgnoreCase);
+            _guideServer = new ExtensionGuideServer();
 
             Storage = new StorageService();
             State = Storage.LoadState();
@@ -163,6 +165,12 @@ namespace DeskHub
 
         public void LaunchApp(ManagedAppRecord app)
         {
+            if (app != null && app.IsWebApp())
+            {
+                LaunchWebApp(app);
+                return;
+            }
+
             try
             {
                 string exePath = Storage.GetInstalledExePath(app);
@@ -174,6 +182,28 @@ namespace DeskHub
             {
                 LogEvent(app.Name, "启动失败: " + ex.Message, true);
                 SetStatus("启动失败: " + ex.Message);
+            }
+        }
+
+        private void LaunchWebApp(ManagedAppRecord app)
+        {
+            try
+            {
+                WebExtensionSnapshot snap = BrowserExtensionService.Query(app, Storage);
+                BrowserExtensionStatus target = snap.FirstEnabled();
+                if (target == null)
+                {
+                    InstallOrUpdateAppAsync(app, true);
+                    return;
+                }
+
+                BrowserExtensionService.OpenManager(target);
+                SetStatus("已在 " + target.BrowserName + " 打开 " + app.Name);
+            }
+            catch (Exception ex)
+            {
+                LogEvent(app.Name, "打开扩展失败: " + ex.Message, true);
+                SetStatus("打开扩展失败: " + ex.Message);
             }
         }
 
@@ -196,6 +226,25 @@ namespace DeskHub
         {
             try
             {
+                if (app != null && app.IsWebApp())
+                {
+                    WebExtensionSnapshot snap = BrowserExtensionService.Query(app, Storage);
+                    BrowserExtensionService.DeleteStagedCopy(Storage, app);
+                    app.InstalledVersion = "";
+                    LogEvent(app.Name, "已删除扩展副本。浏览器里若仍显示，请在扩展页点移除。书签不会被删除。", false);
+                    SaveAndRefresh();
+                    SetStatus("已移除 " + app.Name + " 的本地扩展文件");
+                    if (snap != null)
+                    {
+                        foreach (BrowserExtensionStatus browser in snap.Browsers)
+                        {
+                            if (!browser.ExtensionPresent || string.IsNullOrEmpty(browser.ExePath)) continue;
+                            try { BrowserExtensionService.OpenExtensionsPage(browser); } catch { }
+                        }
+                    }
+                    return;
+                }
+
                 InstallerService.UninstallApp(app, true);
                 LogEvent(app.Name, "已卸载程序文件（保留用户数据）", false);
                 SaveAndRefresh();
@@ -335,7 +384,7 @@ namespace DeskHub
                     }
                     catch (Exception ex)
                     {
-                        if (manualTrigger)
+                        if (manualTrigger && !IsBenignMissingRelease(app, ex))
                         {
                             _app.Dispatcher.Invoke(new Action(delegate
                             {
@@ -374,6 +423,11 @@ namespace DeskHub
         public void InstallOrUpdateAppAsync(ManagedAppRecord app, bool launchIfFirstInstall)
         {
             if (app == null || _activeTasks.ContainsKey(app.Id)) return;
+            if (app.IsWebApp())
+            {
+                InstallWebExtensionAsync(app);
+                return;
+            }
 
             bool wasUpdate = Storage.IsAppInstalled(app);
             AppInstallTaskProgress prog = new AppInstallTaskProgress();
@@ -492,7 +546,10 @@ namespace DeskHub
                 if (!Storage.IsAppInstalled(app)) continue;
                 anyInstalled = true;
                 ManagedAppRecord captured = app;
-                Forms.ToolStripMenuItem appItem = new Forms.ToolStripMenuItem("▶ 启动 " + app.Name + " (" + app.InstalledVersion + ")");
+                string label = app.IsWebApp()
+                    ? "🔖 打开 " + app.Name
+                    : "▶ 启动 " + app.Name + " (" + app.InstalledVersion + ")";
+                Forms.ToolStripMenuItem appItem = new Forms.ToolStripMenuItem(label);
                 appItem.Click += delegate { LaunchApp(captured); };
                 cms.Items.Add(appItem);
             }
@@ -518,6 +575,93 @@ namespace DeskHub
             cms.Items.Add(exitItem);
 
             _trayIcon.ContextMenuStrip = cms;
+        }
+
+        private void InstallWebExtensionAsync(ManagedAppRecord app)
+        {
+            AppInstallTaskProgress prog = new AppInstallTaskProgress();
+            prog.Percent = 8;
+            prog.Message = "正在准备浏览器扩展...";
+            _activeTasks[app.Id] = prog;
+            if (_window != null) _window.RebuildCurrentView();
+
+            string mirror = State.MirrorPrefix;
+            string token = State.GitHubToken;
+
+            Task.Run(delegate
+            {
+                try
+                {
+                    string stagePath = BrowserExtensionService.Stage(
+                        app,
+                        Storage,
+                        mirror,
+                        token,
+                        delegate(int pct, string msg)
+                        {
+                            _app.Dispatcher.Invoke(new Action(delegate
+                            {
+                                prog.Percent = pct;
+                                prog.Message = msg;
+                                if (_window != null && _window.IsVisible)
+                                {
+                                    _window.RebuildCurrentView();
+                                }
+                            }));
+                        });
+
+                    _app.Dispatcher.Invoke(new Action(delegate
+                    {
+                        _activeTasks.Remove(app.Id);
+                        app.InstallDir = stagePath;
+                        try
+                        {
+                            _guideServer.Publish(app, stagePath);
+                            _guideServer.OpenInBrowser();
+                            LogEvent(app.Name, "已打开本机安装页 " + _guideServer.GuideUrl, false);
+                            SetStatus(app.Name + " 的安装页已在浏览器打开");
+                            if (_window == null || !_window.IsVisible)
+                            {
+                                ShowTrayBalloon("安装页已打开", "在页面上点一下，把「" + app.Name + "」装进 Chrome 或 Edge。");
+                            }
+                        }
+                        catch (Exception openEx)
+                        {
+                            LogEvent(app.Name, "打开安装页失败: " + openEx.Message, true);
+                            SetStatus("安装页打开失败: " + openEx.Message);
+                            if (_window != null && _window.IsVisible)
+                            {
+                                MessageBox.Show(_window, "安装页没有打开：\n" + openEx.Message, "DeskHub 提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                            }
+                        }
+                        BrowserExtensionService.Invalidate(app.Id);
+                        SaveAndRefresh();
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    _app.Dispatcher.Invoke(new Action(delegate
+                    {
+                        _activeTasks.Remove(app.Id);
+                        LogEvent(app.Name, "准备扩展失败: " + ex.Message, true);
+                        SaveAndRefresh();
+                        SetStatus(app.Name + " 失败: " + ex.Message);
+                        if (_window != null && _window.IsVisible)
+                        {
+                            MessageBox.Show(_window, app.Name + " 未能准备扩展文件：\n" + ex.Message, "DeskHub 提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    }));
+                }
+            });
+        }
+
+        private static bool IsBenignMissingRelease(ManagedAppRecord app, Exception ex)
+        {
+            if (app == null || !app.IsWebApp() || ex == null) return false;
+            string msg = ex.Message ?? "";
+            return msg.IndexOf("404", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   msg.IndexOf("Not Found", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   msg.IndexOf("未找到", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private void ShowTrayBalloon(string title, string text)
@@ -550,6 +694,7 @@ namespace DeskHub
 
         public void Dispose()
         {
+            if (_guideServer != null) _guideServer.Dispose();
             if (_pollTimer != null) _pollTimer.Stop();
             if (_runningMonitorTimer != null) _runningMonitorTimer.Stop();
             if (_trayIcon != null)
