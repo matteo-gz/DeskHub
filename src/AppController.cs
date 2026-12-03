@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -317,11 +318,17 @@ namespace DeskHub
         {
             if (_isCheckingAll) return;
             _isCheckingAll = true;
-            if (manualTrigger) SetStatus("正在同步生态清单并检查 GitHub Releases 最新版本...");
+            if (manualTrigger)
+            {
+                SetStatus(State.PreferLocalSource
+                    ? "正在从本地源同步生态清单并检查本地最新版本..."
+                    : "正在同步生态清单并检查 GitHub Releases 最新版本...");
+            }
 
             string catalogUrl = State.CatalogUrl;
             string mirror = State.MirrorPrefix;
             string token = State.GitHubToken;
+            bool preferLocal = State.PreferLocalSource;
             List<ManagedAppRecord> snapshotApps = new List<ManagedAppRecord>(State.Apps);
 
             Task.Run(delegate
@@ -329,7 +336,22 @@ namespace DeskHub
                 CatalogFeed remoteFeed = null;
                 try
                 {
-                    remoteFeed = GitHubCatalogService.FetchRemoteCatalog(catalogUrl, mirror, token);
+                    string effectiveCatalog = catalogUrl;
+                    string resolvedLocal;
+                    if (preferLocal && !GitHubCatalogService.TryResolveLocalPath(effectiveCatalog, out resolvedLocal))
+                    {
+                        string localCat = Path.Combine(Storage.AppBaseDir, "catalog.json");
+                        if (!File.Exists(localCat))
+                        {
+                            string parentDir = Path.GetDirectoryName(Storage.AppBaseDir);
+                            if (!string.IsNullOrEmpty(parentDir))
+                            {
+                                localCat = Path.Combine(parentDir, "catalog.json");
+                            }
+                        }
+                        if (File.Exists(localCat)) effectiveCatalog = localCat;
+                    }
+                    remoteFeed = GitHubCatalogService.FetchRemoteCatalog(effectiveCatalog, mirror, token);
                 }
                 catch
                 {
@@ -358,7 +380,15 @@ namespace DeskHub
 
                     try
                     {
-                        ReleaseSnapshot snap = GitHubCatalogService.FetchLatestRelease(app.Repo, token);
+                        ReleaseSnapshot snap = null;
+                        if (preferLocal)
+                        {
+                            snap = GitHubCatalogService.FetchLocalRelease(app, Storage);
+                        }
+                        if (snap == null)
+                        {
+                            snap = GitHubCatalogService.FetchLatestRelease(app.Repo, token);
+                        }
                         if (snap != null && !string.IsNullOrEmpty(snap.TagName))
                         {
                             checkedCount++;
@@ -439,6 +469,7 @@ namespace DeskHub
 
             string mirror = State.MirrorPrefix;
             string token = State.GitHubToken;
+            bool preferLocal = State.PreferLocalSource;
 
             Task.Run(delegate
             {
@@ -450,6 +481,7 @@ namespace DeskHub
                         mirror,
                         token,
                         launchIfFirstInstall,
+                        preferLocal,
                         delegate(int pct, string msg)
                         {
                             _app.Dispatcher.Invoke(new Action(delegate
@@ -597,6 +629,7 @@ namespace DeskHub
                         Storage,
                         mirror,
                         token,
+                        State.PreferLocalSource,
                         delegate(int pct, string msg)
                         {
                             _app.Dispatcher.Invoke(new Action(delegate

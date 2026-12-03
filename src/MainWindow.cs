@@ -1125,7 +1125,23 @@ namespace DeskHub
             StackPanel netPanel = new StackPanel();
             AddSectionHeader(netPanel, "生态订阅源与下载网络配置");
 
-            netPanel.Children.Add(CreateFieldLabel("官方生态清单 JSON 地址 (catalog.json)："));
+            CheckBox localSourceCheck = new CheckBox();
+            localSourceCheck.Content = "优先使用本地源（开发模式：直接读取本地 catalog.json 与本地编译产物/扩展目录，不走 GitHub）";
+            localSourceCheck.IsChecked = _controller.State.PreferLocalSource;
+            localSourceCheck.Foreground = _palette.TextSecondary;
+            localSourceCheck.FontSize = 12.5;
+            localSourceCheck.Margin = new Thickness(0, 0, 0, 10);
+            localSourceCheck.Click += delegate
+            {
+                _controller.State.PreferLocalSource = localSourceCheck.IsChecked == true;
+                _controller.SaveAndRefresh();
+                SetStatusBanner(_controller.State.PreferLocalSource
+                    ? "已开启「优先本地源」模式：检查更新与安装将直接读取本地目录"
+                    : "已切换回 GitHub Releases 远程源模式");
+            };
+            netPanel.Children.Add(localSourceCheck);
+
+            netPanel.Children.Add(CreateFieldLabel("生态清单 JSON 地址（支持 HTTP URL 或本地文件路径，如 C:\\...\\catalog.json）："));
             TextBox catalogBox = CreateThemedTextBox(_controller.State.CatalogUrl);
             netPanel.Children.Add(catalogBox);
 
@@ -1140,7 +1156,7 @@ namespace DeskHub
             WrapPanel saveRow = new WrapPanel();
             saveRow.Margin = new Thickness(0, 6, 0, 0);
 
-            Button saveBtn = CreateFlatButton("保存网络配置", 12, new Thickness(12, 5, 12, 5));
+            Button saveBtn = CreateFlatButton("保存源配置", 12, new Thickness(12, 5, 12, 5));
             StyleButton(saveBtn, _palette.PrimaryAccent, Brushes.White, _palette.PrimaryAccent);
             saveBtn.Margin = new Thickness(0, 0, 8, 6);
             saveBtn.Click += delegate
@@ -1148,8 +1164,28 @@ namespace DeskHub
                 _controller.State.CatalogUrl = (catalogBox.Text ?? "").Trim();
                 _controller.State.MirrorPrefix = (mirrorBox.Text ?? "").Trim();
                 _controller.State.GitHubToken = (tokenBox.Text ?? "").Trim();
+                _controller.State.PreferLocalSource = localSourceCheck.IsChecked == true;
                 _controller.SaveAndRefresh();
                 SetStatusBanner("已保存生态订阅源与镜像加速设置");
+            };
+
+            Button useLocalCatBtn = CreateFlatButton("一键指向本地 catalog.json", 12, new Thickness(12, 5, 12, 5));
+            StyleButton(useLocalCatBtn, _palette.InputBg, _palette.PrimaryAccent, _palette.PrimaryAccent);
+            useLocalCatBtn.Margin = new Thickness(0, 0, 8, 6);
+            useLocalCatBtn.Click += delegate
+            {
+                string localCat = Path.Combine(_controller.Storage.AppBaseDir, "catalog.json");
+                string parentDir = Path.GetDirectoryName(_controller.Storage.AppBaseDir);
+                if (!string.IsNullOrEmpty(parentDir) && File.Exists(Path.Combine(parentDir, "catalog.json")))
+                {
+                    localCat = Path.Combine(parentDir, "catalog.json");
+                }
+                catalogBox.Text = localCat;
+                localSourceCheck.IsChecked = true;
+                _controller.State.CatalogUrl = localCat;
+                _controller.State.PreferLocalSource = true;
+                _controller.SaveAndRefresh();
+                SetStatusBanner("已切换为本地源: " + localCat);
             };
 
             Button openDirBtn = CreateFlatButton("打开软件安装总目录", 12, new Thickness(12, 5, 12, 5));
@@ -1166,6 +1202,7 @@ namespace DeskHub
             quitBtn.Click += delegate { _controller.ExitApplication(); };
 
             saveRow.Children.Add(saveBtn);
+            saveRow.Children.Add(useLocalCatBtn);
             saveRow.Children.Add(openDirBtn);
             saveRow.Children.Add(quitBtn);
             netPanel.Children.Add(saveRow);

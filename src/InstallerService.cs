@@ -67,14 +67,25 @@ namespace DeskHub
             string mirrorPrefix,
             string githubToken,
             bool launchIfNewlyInstalled,
+            bool preferLocalSource,
             Action<int, string> onProgress)
         {
             if (app == null) throw new ArgumentNullException("app");
 
-            Report(onProgress, 5, "正在获取最新 Release 元数据...");
+            if (preferLocalSource)
+            {
+                Report(onProgress, 5, "正在读取本地软件包...");
+                ReleaseSnapshot localSnap = GitHubCatalogService.FetchLocalRelease(app, storage);
+                if (localSnap != null && !string.IsNullOrEmpty(localSnap.ExeDownloadUrl))
+                {
+                    ApplySnapshotToRecord(app, localSnap);
+                }
+            }
+
             if (string.IsNullOrEmpty(app.LatestVersion) ||
                 (string.IsNullOrEmpty(app.LatestZipUrl) && string.IsNullOrEmpty(app.LatestExeUrl)))
             {
+                Report(onProgress, 5, "正在获取最新 Release 元数据...");
                 ReleaseSnapshot snap = GitHubCatalogService.FetchLatestRelease(app.Repo, githubToken);
                 if (snap == null || string.IsNullOrEmpty(snap.TagName))
                 {
@@ -118,14 +129,24 @@ namespace DeskHub
                     expectedHashes = ParseSha256Sums(sumsText);
                 }
 
-                // 2. 流式下载安装包并汇报实时百分比进度
+                // 2. 流式下载安装包或直接复制本地产物
                 string pkgPath = Path.Combine(stagingDir, string.IsNullOrEmpty(downloadName) ? "package.bin" : downloadName);
-                Report(onProgress, 20, "正在下载软件包 " + downloadName + " ...");
-                DownloadFileWithFallback(downloadUrl, mirrorPrefix, pkgPath, delegate(int dlPct)
+                string localSourceFile;
+                if (GitHubCatalogService.TryResolveLocalPath(downloadUrl, out localSourceFile) && File.Exists(localSourceFile))
                 {
-                    int mapped = 20 + (int)(dlPct * 0.55);
-                    Report(onProgress, mapped, string.Format("正在下载 ({0}%)...", dlPct));
-                });
+                    Report(onProgress, 45, "正在从本地源复制 " + downloadName + " ...");
+                    File.Copy(localSourceFile, pkgPath, true);
+                    Report(onProgress, 75, "本地文件复制完成");
+                }
+                else
+                {
+                    Report(onProgress, 20, "正在下载软件包 " + downloadName + " ...");
+                    DownloadFileWithFallback(downloadUrl, mirrorPrefix, pkgPath, delegate(int dlPct)
+                    {
+                        int mapped = 20 + (int)(dlPct * 0.55);
+                        Report(onProgress, mapped, string.Format("正在下载 ({0}%)...", dlPct));
+                    });
+                }
 
                 // 3. 若 SHA256SUMS.txt 包含 zip 包本身的哈希，先校验外层压缩包
                 bool shaVerified = false;

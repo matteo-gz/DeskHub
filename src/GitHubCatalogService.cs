@@ -83,15 +83,172 @@ namespace DeskHub
             return url;
         }
 
+        public static bool TryResolveLocalPath(string input, out string localPath)
+        {
+            localPath = "";
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string trimmed = input.Trim().Trim('"');
+            if (trimmed.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    Uri uri = new Uri(trimmed);
+                    if (uri.IsFile)
+                    {
+                        localPath = uri.LocalPath;
+                        return true;
+                    }
+                }
+                catch
+                {
+                }
+                return false;
+            }
+            if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (Path.IsPathRooted(trimmed) || File.Exists(trimmed))
+            {
+                localPath = Path.GetFullPath(trimmed);
+                return true;
+            }
+            return false;
+        }
+
         public static CatalogFeed FetchRemoteCatalog(string catalogUrl, string mirrorPrefix, string token)
         {
             if (string.IsNullOrWhiteSpace(catalogUrl)) return null;
-            string raw = DownloadStringWithFallback(catalogUrl.Trim(), mirrorPrefix, token, false);
+            string raw;
+            string localPath;
+            if (TryResolveLocalPath(catalogUrl, out localPath))
+            {
+                if (!File.Exists(localPath)) return null;
+                raw = File.ReadAllText(localPath, Encoding.UTF8);
+            }
+            else
+            {
+                raw = DownloadStringWithFallback(catalogUrl.Trim(), mirrorPrefix, token, false);
+            }
             if (string.IsNullOrWhiteSpace(raw)) return null;
 
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             serializer.MaxJsonLength = 4 * 1024 * 1024;
             return serializer.Deserialize<CatalogFeed>(raw);
+        }
+
+        public static ReleaseSnapshot FetchLocalRelease(ManagedAppRecord app, StorageService storage)
+        {
+            if (app == null || storage == null) return null;
+
+            if (app.IsWebApp())
+            {
+                string sourceDir = BrowserExtensionService.ResolveSource(storage, app, "");
+                if (string.IsNullOrEmpty(sourceDir)) return null;
+                string ver = BrowserExtensionService.ReadManifestVersion(sourceDir);
+                if (string.IsNullOrEmpty(ver)) ver = "1.0.0";
+                DateTime modified = Directory.GetLastWriteTime(sourceDir);
+                ReleaseSnapshot webSnap = new ReleaseSnapshot();
+                webSnap.TagName = ver.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? ver : "v" + ver;
+                webSnap.ReleaseTitle = "本地扩展源 " + webSnap.TagName;
+                webSnap.PublishedAt = modified.ToString("yyyy-MM-dd HH:mm");
+                webSnap.Body = "来自本地目录: " + sourceDir;
+                webSnap.HtmlUrl = sourceDir;
+                return webSnap;
+            }
+
+            string exePath = ResolveLocalExe(app, storage);
+            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return null;
+
+            FileInfo fi = new FileInfo(exePath);
+            string versionTag = ReadExeVersionTag(exePath, fi.LastWriteTime);
+            ReleaseSnapshot snap = new ReleaseSnapshot();
+            snap.TagName = versionTag;
+            snap.ReleaseTitle = "本地源 " + versionTag;
+            snap.PublishedAt = fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm");
+            snap.Body = "来自本地文件: " + exePath;
+            snap.HtmlUrl = Path.GetDirectoryName(exePath) ?? exePath;
+            snap.ExeDownloadUrl = exePath;
+            snap.ExeFileName = fi.Name;
+            snap.ExeSize = fi.Length;
+            return snap;
+        }
+
+        private static string ResolveLocalExe(ManagedAppRecord app, StorageService storage)
+        {
+            List<string> dirs = new List<string>();
+            if (!string.IsNullOrWhiteSpace(app.LocalDir))
+            {
+                if (Path.IsPathRooted(app.LocalDir))
+                {
+                    dirs.Add(app.LocalDir);
+                }
+                else
+                {
+                    dirs.Add(Path.GetFullPath(Path.Combine(storage.AppBaseDir, app.LocalDir)));
+                    string parent = Path.GetDirectoryName(storage.AppBaseDir);
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        dirs.Add(Path.GetFullPath(Path.Combine(parent, app.LocalDir)));
+                    }
+                }
+            }
+
+            string walk = storage.AppBaseDir;
+            for (int i = 0; i < 4 && !string.IsNullOrEmpty(walk); i++)
+            {
+                if (!string.IsNullOrEmpty(app.Name))
+                {
+                    dirs.Add(Path.Combine(walk, app.Name, "dist"));
+                }
+                if (!string.IsNullOrEmpty(app.Id))
+                {
+                    dirs.Add(Path.Combine(walk, app.Id, "dist"));
+                }
+                walk = Path.GetDirectoryName(walk);
+            }
+
+            foreach (string dir in dirs)
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                if (!string.IsNullOrEmpty(app.ExeName))
+                {
+                    string exact = Path.Combine(dir, app.ExeName);
+                    if (File.Exists(exact)) return exact;
+                }
+                string[] exes = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
+                if (exes.Length > 0) return exes[0];
+            }
+            return "";
+        }
+
+        private static string ReadExeVersionTag(string exePath, DateTime fallbackTime)
+        {
+            try
+            {
+                System.Diagnostics.FileVersionInfo fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(exePath);
+                string raw = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    string clean = raw.Trim();
+                    int plusIdx = clean.IndexOf('+');
+                    if (plusIdx > 0) clean = clean.Substring(0, plusIdx);
+                    string[] parts = clean.Split('.');
+                    if (parts.Length == 4 && parts[3] == "0")
+                    {
+                        clean = parts[0] + "." + parts[1] + "." + parts[2];
+                    }
+                    if (!string.IsNullOrEmpty(clean) && clean != "0.0.0" && clean != "0.0.0.0")
+                    {
+                        return clean.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? clean : "v" + clean;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return "v0.0." + fallbackTime.ToString("yyMMdd");
         }
 
         public static ReleaseSnapshot FetchLatestRelease(string repoSlug, string token)

@@ -182,6 +182,7 @@ namespace DeskHub
         public string Theme { get; set; }
         public int CheckIntervalMinutes { get; set; }
         public bool LaunchAtStartup { get; set; }
+        public bool PreferLocalSource { get; set; }
         public string CatalogUrl { get; set; }
         public string MirrorPrefix { get; set; }
         public string GitHubToken { get; set; }

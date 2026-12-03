@@ -121,6 +121,7 @@ namespace DeskHub
             StorageService storage,
             string mirrorPrefix,
             string githubToken,
+            bool preferLocalSource,
             Action<int, string> onProgress)
         {
             if (app == null) throw new ArgumentNullException("app");
@@ -130,7 +131,8 @@ namespace DeskHub
             string source = ResolveSource(storage, app, stageDir);
             string sourceVersion = string.IsNullOrEmpty(source) ? "" : ReadManifestVersion(source);
 
-            bool remoteNewer = !string.IsNullOrEmpty(app.LatestZipUrl) &&
+            bool remoteNewer = !preferLocalSource &&
+                               !string.IsNullOrEmpty(app.LatestZipUrl) &&
                                !string.IsNullOrEmpty(app.LatestVersion) &&
                                (string.IsNullOrEmpty(sourceVersion) ||
                                 GitHubCatalogService.IsUpdateAvailable(sourceVersion, app.LatestVersion));
