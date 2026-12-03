@@ -8,14 +8,14 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("DeskHub")]
 [assembly: AssemblyDescription("Ultra-lightweight Windows App Hub, Subscription & Auto-Updater")]
 [assembly: AssemblyProduct("DeskHub")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace DeskHub
 {
     public static class Program
     {
-        public const string AppVersion = "1.0.0";
+        public const string AppVersion = "1.1.0";
         private const string BaseMutexName = @"Local\DeskHub_SingleInstance_Mutex_v1_";
         private const string BroadcastMessageName = "DeskHub_ActivateExistingInstance_Msg_v1";
 
